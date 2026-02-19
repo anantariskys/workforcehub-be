@@ -1,0 +1,234 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/prisma/generated/prisma"
+  moduleFormat    = "cjs"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+// Enums
+enum Role {
+  ADMIN
+  MANAGER
+  EMPLOYEE
+}
+
+enum EmployeeStatus {
+  PROBATION
+  PERMANENT
+  CONTRACT
+  RESIGNED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  ABSENT
+  LEAVE
+}
+
+enum LeaveType {
+  ANNUAL
+  SICK
+  PERMISSION
+  UNPAID
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum RecruitmentStatus {
+  SCREENING
+  INTERVIEW_1
+  INTERVIEW_2
+  OFFERING
+  HIRED
+  REJECTED
+}
+
+// Models
+
+model User {
+  id           Int      @id @default(autoincrement())
+  email        String   @unique
+  password     String
+  role         Role     @default(EMPLOYEE)
+  refreshToken String?  @db.Text
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  employee     Employee?
+  logs         AuditLog[]
+
+  @@map("users")
+}
+
+model Employee {
+  id          Int      @id @default(autoincrement())
+  userId      Int      @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  nik         String   @unique
+  name        String
+  phone       String?
+  address     String?  @db.Text
+  joinDate    DateTime
+  division    String
+  position    String
+  status      EmployeeStatus @default(PROBATION)
+  avatarUrl   String?
+  
+  // Self-relation for Manager
+  managerId   Int?
+  manager     Employee?  @relation("ManagerSubordinates", fields: [managerId], references: [id])
+  subordinates Employee[] @relation("ManagerSubordinates")
+
+  attendances Attendance[]
+  leaves      LeaveRequest[]
+  payrolls    Payroll[]
+  documents   Document[]
+  salary      SalaryComponent?
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("employees")
+}
+
+model Attendance {
+  id          Int      @id @default(autoincrement())
+  employeeId  Int
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  date        DateTime @db.Date
+  timeIn      DateTime?
+  timeOut     DateTime?
+  status      AttendanceStatus
+  lateMinutes Int      @default(0)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([employeeId, date])
+  @@map("attendances")
+}
+
+model LeaveRequest {
+  id          Int      @id @default(autoincrement())
+  employeeId  Int
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  type        LeaveType
+  startDate   DateTime @db.Date
+  endDate     DateTime @db.Date
+  reason      String   @db.Text
+  status      LeaveStatus @default(PENDING)
+  attachmentUrl String?
+  
+  approvedById Int? 
+  rejectionReason String?
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("leave_requests")
+}
+
+model SalaryComponent {
+  id          Int      @id @default(autoincrement())
+  employeeId  Int      @unique
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  basicSalary Decimal  @db.Decimal(15, 2)
+  allowance   Decimal  @default(0) @db.Decimal(15, 2)
+  deduction   Decimal  @default(0) @db.Decimal(15, 2) 
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("salary_components")
+}
+
+model Payroll {
+  id          Int      @id @default(autoincrement())
+  employeeId  Int
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  period      DateTime @db.Date // 1st of the month
+  basicSalary Decimal  @db.Decimal(15, 2)
+  allowance   Decimal  @db.Decimal(15, 2)
+  deduction   Decimal  @db.Decimal(15, 2) 
+  netSalary   Decimal  @db.Decimal(15, 2)
+  status      String   @default("GENERATED") // GENERATED, PAID
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([employeeId, period])
+  @@map("payrolls")
+}
+
+model Document {
+  id          Int      @id @default(autoincrement())
+  employeeId  Int
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  type        String   
+  fileUrl     String
+  isValid     Boolean  @default(false)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("documents")
+}
+
+model JobPosting {
+  id          Int      @id @default(autoincrement())
+  title       String
+  description String   @db.Text
+  isOpen      Boolean  @default(true)
+  
+  applicants  Applicant[]
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("job_postings")
+}
+
+model Applicant {
+  id          Int      @id @default(autoincrement())
+  jobPostingId Int
+  jobPosting  JobPosting @relation(fields: [jobPostingId], references: [id], onDelete: Cascade)
+  name        String
+  email       String
+  phone       String
+  resumeUrl   String
+  status      RecruitmentStatus @default(SCREENING)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("applicants")
+}
+
+model AuditLog {
+  id          Int      @id @default(autoincrement())
+  userId      Int?
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action      String
+  target      String?
+  detail      String?  @db.Text
+  ipAddress   String?
+  
+  createdAt   DateTime @default(now())
+
+  @@map("audit_logs")
+}
+
